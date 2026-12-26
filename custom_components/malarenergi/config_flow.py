@@ -11,7 +11,16 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, SelectSelector, SelectSelectorConfig
 
 from .api import MalarenergiClient, MalarenergiError
-from .bankid_view import BankIDOpenView, BankIDPageView, BankIDStateView, LoginAttempt, bankid_links
+from .bankid_view import (
+    BankIDOpenView,
+    BankIDPageView,
+    BankIDStateView,
+    LoginAttempt,
+    bankid_links,
+    dismiss_login_notification,
+    notify_login,
+    notify_login_failure,
+)
 from .const import (
     CONF_CUSTOMER_ID,
     CONF_FACILITY_KEY,
@@ -55,7 +64,27 @@ class MalarenergiConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_bankid()
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
-        return await self.async_step_reauth_confirm()
+        self._abort_other_entry_flows()
+        return await self.async_step_bankid()
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        # Home Assistants Reconfigure-knapp startar ett reconfigure-flöde, inte reauth.
+        self._abort_other_entry_flows()
+        return await self.async_step_bankid()
+
+    def _abort_other_entry_flows(self) -> None:
+        """Låt knappen och Reconfigure dela på samma inloggning även när Reconfigure startar ett nytt flöde."""
+        entry_id = self.context.get("entry_id")
+        if not entry_id:
+            return
+        for flow in self.hass.config_entries.flow.async_progress_by_handler(
+            DOMAIN, match_context={"entry_id": entry_id}, include_uninitialized=True
+        ):
+            if flow["flow_id"] != self.flow_id and flow.get("context", {}).get("source") in (
+                "reauth",
+                "reconfigure",
+            ):
+                self.hass.config_entries.flow.async_abort(flow["flow_id"])
 
     async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is None:
@@ -71,6 +100,7 @@ class MalarenergiConfigFlow(ConfigFlow, domain=DOMAIN):
                 self.hass.data[_VIEWS_REGISTERED] = True
             self._attempt = LoginAttempt(self.hass, self.flow_id)
             self._attempt.start()
+            notify_login(self.hass, self._attempt, self.flow_id)
             return self._bankid_form()
         # LoginAttempt fortsätter flödet med tom input när BankID-ordern är klar. HA visar
         # formulärsteget i appen, med klickbara länkar, till skillnad från externa steg vars
@@ -89,11 +119,16 @@ class MalarenergiConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_bankid_failed(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Felsteget har bara en knapp: försök igen startar en ny BankID-order."""
+        if self._attempt:
+            self._attempt.cancel()
+            self._attempt = None
         return await self.async_step_bankid()
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        dismiss_login_notification(self.hass, self.flow_id)
         attempt, self._attempt = self._attempt, None
         if attempt is None or attempt.tokens is None:
+            notify_login_failure(self.hass, self.flow_id, (attempt.message if attempt else None) or "Okänt fel")
             return self.async_show_form(
                 step_id="bankid_failed",
                 data_schema=vol.Schema({}),
@@ -102,7 +137,7 @@ class MalarenergiConfigFlow(ConfigFlow, domain=DOMAIN):
         client = MalarenergiClient(async_get_clientsession(self.hass), attempt.tokens)
         try:
             await client.account()
-            if self.source != "reauth":
+            if self.source not in ("reauth", "reconfigure"):
                 facilities = await client.facilities()
         except MalarenergiError:
             return self._bankid_failed_form("Kunde inte hämta kontot från Mälarenergi. Försök igen.")
@@ -110,8 +145,8 @@ class MalarenergiConfigFlow(ConfigFlow, domain=DOMAIN):
             return self._bankid_failed_form("Kunde inte hämta kontot från Mälarenergi. Försök igen.")
         self._tokens = client.tokens.as_dict()
         self._customer_id = str(client.customer_id)
-        if self.source == "reauth":
-            entry = self._get_reauth_entry()
+        if self.source in ("reauth", "reconfigure"):
+            entry = self._get_reauth_entry() if self.source == "reauth" else self._get_reconfigure_entry()
             expected = str(entry.unique_id or entry.data.get(CONF_CUSTOMER_ID) or "")
             if expected and self._customer_id != expected:
                 return self._bankid_failed_form(
@@ -188,6 +223,7 @@ class MalarenergiConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_remove(self) -> None:
         if self._attempt:
             self._attempt.cancel()
+        dismiss_login_notification(self.hass, self.flow_id)
 
 
 class MalarenergiOptionsFlow(OptionsFlow):

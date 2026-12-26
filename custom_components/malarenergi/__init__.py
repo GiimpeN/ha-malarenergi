@@ -5,14 +5,16 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
+from homeassistant.components import persistent_notification
+from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_RECONFIGURE, ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import MalarenergiClient, Tokens
-from .const import CONF_TOKENS
+from .bankid_view import FLOW_ATTEMPTS, notify_login
+from .const import CONF_TOKENS, DOMAIN
 from .coordinator import MalarenergiCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,14 +68,20 @@ async def async_start_reauth(hass: HomeAssistant, entry: ConfigEntry) -> dict[st
     BankID-sidan och till BankID-appen.
     """
     context = {"source": SOURCE_REAUTH, "entry_id": entry.entry_id}
-    flows = hass.config_entries.flow.async_progress_by_handler(
-        entry.domain, match_context={"source": SOURCE_REAUTH, "entry_id": entry.entry_id}
+    flows = list(entry.async_get_active_flows(hass, {SOURCE_REAUTH, SOURCE_RECONFIGURE}))
+    result = (
+        flows[0]
+        if flows
+        else await hass.config_entries.flow.async_init(entry.domain, context=context, data=dict(entry.data))
     )
-    if not flows:
-        result = await hass.config_entries.flow.async_init(entry.domain, context=context, data=dict(entry.data))
-    else:
-        result = flows[0]
     flow_id = result.get("flow_id")
-    if flow_id and result.get("step_id") in ("reauth", "reauth_confirm", "bankid_failed"):
-        result = await hass.config_entries.flow.async_configure(flow_id, {})
+    if flow_id:
+        step = result.get("step_id")
+        if step in ("reauth", "reauth_confirm", "bankid_failed") or (step == "bankid" and flow_id not in FLOW_ATTEMPTS):
+            result = await hass.config_entries.flow.async_configure(flow_id, {})
+        attempt = FLOW_ATTEMPTS.get(flow_id)
+        if attempt:
+            # Den gamla generiska notisen ersätts av en med direkta länkar till BankID.
+            persistent_notification.async_dismiss(hass, f"{DOMAIN}_{entry.entry_id}_auth")
+            notify_login(hass, attempt, flow_id)
     return dict(result)

@@ -30,6 +30,7 @@
     "abort": {
       "already_configured": "Det här kundkontot är redan tillagt.",
       "reauth_successful": "Inloggningen förnyades. Datahämtningen fortsätter automatiskt.",
+      "reconfigure_successful": "Inloggningen förnyades. Datahämtningen fortsätter automatiskt.",
       "no_facility": "Kontot har ingen fjärrvärmemätare som kan användas."
     }
   },

@@ -20,6 +20,9 @@ Mälarenergi. API:erna är omvända från deras webbapp och kan ändras utan fö
 - **Logga in igen-knapp**: knappen `button.malarenergi_fjarrvarme_logga_in_igen` startar ett nytt
   BankID-flöde. När du har signerat fortsätter den gamla datahämtningen automatiskt. Inga filer,
   tokens eller kod behöver bytas manuellt.
+- **Klickbara BankID-länkar i notiser**: både knappen och **Reconfigure** visar samma pågående
+  inloggning och skapar en notis i Home Assistant med direkta länkar till BankID-appen och QR-sidan.
+  Det fungerar även i mobilappen, där konfigurationsdialogens länkar kan vara svåra att öppna.
 - **Bevarad historik**: befintliga entitets-id:n och enhetsnamn behålls så att Home Assistants
   recorder-historik och långtidsstatistik fortsätter på samma entiteter.
 - **Energianalys**: förbrukning per dygn, graddagar, gradtimmar, basförbrukning, modellens
@@ -100,8 +103,9 @@ När en förnyelse avvisas eller ett API-anrop svarar att sessionen är ogiltig:
 2. Visar `sensor.malarenergi_fjarrvarme_inloggning` värdet **Utgången**. Attributen visar om
    datahämtningen är pausad och vilket fel Mälarenergi lämnade.
 3. Blir övriga fjärrvärmesensorer otillgängliga medan deras senaste värden och historik finns kvar.
-4. Skapas en notis och en åtgärd i Home Assistant. Du kan också trycka på
-   **Logga in igen**-knappen på enheten.
+4. Skapas en notis med klickbara länkar till BankID och QR-sidan. Du kan också trycka på
+   **Logga in igen** på enheten eller **Reconfigure** på integrationen. Alla startar eller återanvänder
+   samma pågående BankID-försök, så det blir bara en aktiv inloggning.
 5. När BankID-inloggningen lyckas ersätts tokens i konfigurationsposten och Home Assistant laddar
    om integrationen. Datahämtningen återupptas av sig själv.
 

@@ -421,13 +421,7 @@ class MalarenergiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.auth_paused = True
             self.auth_error = f"Inloggningen är utgången: {err}"
             _LOGGER.warning("Inloggningen är utgången; pausar alla Mälarenergi-anrop tills ny BankID-inloggning görs")
-            persistent_notification.async_create(
-                self.hass,
-                "Inloggningen mot Mälarenergi har gått ut. Öppna integrationen Mälarenergi och välj att logga in "
-                "igen med BankID, eller tryck på knappen Logga in igen. Datahämtningen är pausad tills dess.",
-                "Mälarenergi: inloggningen har gått ut",
-                f"{DOMAIN}_{self.entry.entry_id}_auth",
-            )
+            persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_{self.entry.entry_id}_auth")
             self.entry.async_start_reauth(self.hass)
 
     @property

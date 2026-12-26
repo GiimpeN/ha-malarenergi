@@ -30,6 +30,7 @@
     "abort": {
       "already_configured": "This customer account is already configured.",
       "reauth_successful": "The session was renewed. Data fetching continues automatically.",
+      "reconfigure_successful": "The session was renewed. Data fetching continues automatically.",
       "no_facility": "The account has no district heating meter that can be used."
     }
   },

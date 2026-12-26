@@ -19,6 +19,7 @@ from typing import Any
 
 import aiohttp
 from aiohttp import web
+from homeassistant.components import persistent_notification
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 
@@ -27,6 +28,7 @@ from .api import LOGIN_TIMEOUT, UA, BankIDLogin, MalarenergiError, Tokens, banki
 _LOGGER = logging.getLogger(__name__)
 PATH = "/api/malarenergi/bankid"
 ATTEMPTS: dict[str, LoginAttempt] = {}
+FLOW_ATTEMPTS: dict[str, LoginAttempt] = {}
 MAX_SECONDS = 8 * 60
 # BankID hint codes of an order nobody acted on in time: start a new one instead of failing
 RENEW_HINTS = ("startFailed", "expiredTransaction")
@@ -128,6 +130,37 @@ def bankid_links(attempt: LoginAttempt) -> dict[str, str]:
     }
 
 
+def login_notification_id(flow_id: str) -> str:
+    return f"malarenergi_login_{flow_id}"
+
+
+def notify_login(hass: HomeAssistant, attempt: LoginAttempt, flow_id: str) -> None:
+    """Skapa en notis med klickbara länkar, så att knappen syns och fungerar även i mobilappen."""
+    persistent_notification.async_create(
+        hass,
+        "Mälarenergi behöver en ny BankID-inloggning.\n\n"
+        f"**På den här enheten:** [Öppna BankID]({attempt.open_url})\n\n"
+        f"**På en annan enhet:** [Öppna QR-sidan]({attempt.url}) och skanna koden med BankID.\n\n"
+        "Signera och gå sedan tillbaka. Inloggningen slutförs automatiskt och datahämtningen återupptas.",
+        "Mälarenergi: logga in med BankID",
+        login_notification_id(flow_id),
+    )
+
+
+def dismiss_login_notification(hass: HomeAssistant, flow_id: str) -> None:
+    persistent_notification.async_dismiss(hass, login_notification_id(flow_id))
+
+
+def notify_login_failure(hass: HomeAssistant, flow_id: str, message: str) -> None:
+    persistent_notification.async_create(
+        hass,
+        f"BankID-inloggningen slutfördes inte: {message}\n\n"
+        "Tryck på **Logga in igen** på integrationen eller **Försök igen** i dialogen för att starta en ny inloggning.",
+        "Mälarenergi: BankID-inloggningen misslyckades",
+        login_notification_id(flow_id),
+    )
+
+
 class LoginAttempt:
     """Runs a BankID login in the background; restarts the order when BankID times it out (30 s)."""
 
@@ -175,6 +208,7 @@ class LoginAttempt:
 
     def start(self) -> None:
         ATTEMPTS[self.key] = self
+        FLOW_ATTEMPTS[self.flow_id] = self
         self._task = self.hass.async_create_background_task(self._run(), "malarenergi_bankid")
 
     async def _with_retries(self, what: str, call: Callable[[], Awaitable[Any]]) -> Any:
@@ -253,6 +287,7 @@ class LoginAttempt:
             if not self._cancelled:  # a cancelled attempt's flow is already gone
                 await asyncio.sleep(5)  # let the page show the final state
                 ATTEMPTS.pop(self.key, None)
+                FLOW_ATTEMPTS.pop(self.flow_id, None)
                 try:
                     # Tom input är giltig mot formulärstegets tomma schema. Ett eget fält
                     # som "done" avvisas av HA:s schemavalidering innan flödet når finish.
@@ -265,6 +300,7 @@ class LoginAttempt:
         if self._task and not self._task.done():
             self._task.cancel()
         ATTEMPTS.pop(self.key, None)
+        FLOW_ATTEMPTS.pop(self.flow_id, None)
 
 
 class BankIDPageView(HomeAssistantView):
