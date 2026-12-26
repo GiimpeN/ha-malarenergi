@@ -612,28 +612,33 @@ def analyze_energy(
     # Realtid (avräknad timme, aldrig påhittad nolla).
     realtime = realtime or {}
     energitime = realtime.get("time")
+    realtime_fresh = bool(realtime.get("fresh"))
+    realtime_status = "ok" if realtime_fresh else "gammalt värde: senaste avräknade timmen är inte aktuell"
     setv(
         "effekt",
-        realtime.get("power") if realtime.get("fresh") else None,
+        realtime.get("power"),
         avraknad_timme=energitime.isoformat() if isinstance(energitime, datetime) else None,
         alder_timmar=_round(realtime.get("age_hours"), 1),
+        aktuell=realtime_fresh,
         upplosning_kwh_per_timme=1,
         medeleffekt_senaste_dygn_kw=(_round(sum(p.kwh for p in last30 if p.day == latest) / 24, 2) if last30 else None),
-        status="ok" if realtime.get("fresh") else "ingen färsk avräknad timme",
+        status=realtime_status if realtime.get("power") is not None else "ingen avräknad timme",
     )
     setv(
         "flode",
-        realtime.get("flow") if realtime.get("fresh") else None,
+        realtime.get("flow"),
         avraknad_timme=energitime.isoformat() if isinstance(energitime, datetime) else None,
         alder_timmar=_round(realtime.get("age_hours"), 1),
-        status="ok" if realtime.get("fresh") else "ingen färsk avräknad timme",
+        aktuell=realtime_fresh,
+        status=realtime_status if realtime.get("flow") is not None else "ingen avräknad timme",
     )
     setv(
         "avkylning",
-        realtime.get("qw") if realtime.get("fresh") else None,
+        realtime.get("qw"),
         avraknad_timme=energitime.isoformat() if isinstance(energitime, datetime) else None,
         alder_timmar=_round(realtime.get("age_hours"), 1),
-        status="ok" if realtime.get("fresh") else "ingen färsk avräknad timme",
+        aktuell=realtime_fresh,
+        status=realtime_status if realtime.get("qw") is not None else "ingen avräknad timme",
     )
     setv(
         "energidata",

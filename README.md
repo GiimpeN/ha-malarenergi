@@ -29,7 +29,7 @@ Mälarenergi. API:erna är omvända från deras webbapp och kan ändras utan fö
   förklaringsgrad, säsongsunderlag, normalårskorrigering, jämförelser mot i fjol, innetemperatur-
   justering, värmeförlustkoefficient och åtgärdsbesparingar.
 - **Mätvärden och kostnader**: total förbrukning, innevarande månads förbrukning och kostnad,
-  aktuell effekt, flöde, avkylning, utetemperatur, vattenförbrukning och datats ålder.
+  senaste avräknade effekt, flöde och avkylning, utetemperatur, vattenförbrukning och datats ålder.
 - **Konfigurerbart**: hämtningsintervall, pris, graddagströskel, normalår, tidskonstant,
   inomhustemperatursensorer och åtgärdsdatum ändras under integrationens alternativ.
 
@@ -136,6 +136,10 @@ Enheten **Mälarenergi &lt;mätställets adress&gt;** samlar sensorerna och knap
 Den fullständiga listan finns i `custom_components/malarenergi/sensor.py`. Entiteternas attribut
 innehåller underlag, antal dygn eller timmar, osäkerhet och en förklaring när ett värde inte kan
 beräknas. Ett otillräckligt underlag visas som okänt i stället för som en påhittad nolla.
+För effekt, flöde och avkylning visas senaste avräknade timmens värde även när Mälarenergi inte har
+rapporterat en ny timme på över sex timmar. Då visar attributen `aktuell: false`, `alder_timmar`
+och `status` att värdet är gammalt och inte ska tolkas som aktuell effekt. Den timvisa
+åtgärdsbesparingen visas bara när skillnaden är statistiskt säkerställd, annars är den okänd.
 
 ### Historik och uppgradering
 
