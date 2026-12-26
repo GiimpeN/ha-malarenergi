@@ -1,10 +1,14 @@
-"""Sensors: consumption/production (yesterday, month), cost & compensation, power peak, invoices, status."""
+"""Fjärrvärmesensorer och inloggningsstatus.
+
+Entity-id:n och enheterna följer de tidigare MQTT-sensorerna så att HA:s historik och
+långtidsstatistik fortsätter på samma rader efter bytet.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timezone
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -13,300 +17,431 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfElectricCurrent, UnitOfEnergy, UnitOfPower
+from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower, UnitOfTemperature
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import AUTH_EXPIRED, AUTH_VALID, DOMAIN
+from .coordinator import MalarenergiCoordinator
 
-
-def _local_date(x: str):
-    return dt_util.as_local(dt_util.parse_datetime(x)).date()
-
-
-def _day(data: dict, kind: str, key: str, offset: int) -> float | None:
-    """Value for local day today-offset (1 = yesterday)."""
-    target = dt_util.now().date() - timedelta(days=offset)
-    rows = ((data.get(kind) or {}).get("daily") or {}).get(key) or []
-    vals = [v for x, v in rows if _local_date(x) == target]
-    return round(sum(vals), 3) if vals else None
-
-
-def _month(data: dict, kind: str, key: str) -> float | None:
-    today = dt_util.now().date()
-    rows = ((data.get(kind) or {}).get("daily") or {}).get(key) or []
-    vals = [v for x, v in rows if (d := _local_date(x)).year == today.year and d.month == today.month]
-    return round(sum(vals), 2) if rows else None
-
-
-def _latest_day(data: dict, kind: str) -> str | None:
-    rows = ((data.get(kind) or {}).get("daily") or {}).get("consumption" if kind == "CONSUMPTION" else "production")
-    return _local_date(rows[-1][0]).isoformat() if rows else None
-
-
-def _latest_invoice(data: dict) -> dict | None:
-    inv = data.get("invoices") or []
-    return inv[0] if inv else None
-
-
-def _part(data: dict, production: bool) -> tuple[dict | None, float | None]:
-    """Newest invoice with a consumption (or production) part and that part's amount.
-
-    Itemised invoices count their matching lines; an invoice without usable lines falls back to its
-    whole invoicedAmount when its kind matches (the payout comes back positive, money paid to you).
-    """
-    for i in data.get("invoices") or []:
-        lines = i.get("lines") or []
-        if lines:
-            part = [line["amount"] for line in lines if (line["category"] in PRODUCTION) == production]
-            if part:
-                return i, round(-sum(part) if production else sum(part), 2) + 0.0
-        elif i.get("kind") == ("production" if production else "consumption") and i.get("amount") is not None:
-            return i, round(-i["amount"] if production else i["amount"], 2) + 0.0
-    return None, None
-
-
-def _latest_with(data: dict, cats: tuple[str, ...]) -> dict | None:
-    """Newest invoice that has a line in `cats` (a broadband-only or mixed invoice must not hide it)."""
-    return next(
-        (i for i in data.get("invoices") or [] if any(line["category"] in cats for line in i.get("lines") or [])),
-        None,
-    )
-
-
-def _line_sum(data: dict, cats: tuple[str, ...]) -> float | None:
-    inv = _latest_with(data, cats)
-    if not inv:
-        return None
-    return round(sum(line["amount"] for line in inv.get("lines") or [] if line["category"] in cats), 2)
-
-
-PRODUCTION = ("production_spot", "production_bonus", "production_grid", "production_other")
-
-
-def _line_rate(data: dict, cat: str) -> float | None:
-    """SEK/kWh incl. VAT for a per-kWh line category on the latest consumption invoice."""
-    lines = [line for line in (_latest_with(data, (cat,)) or {}).get("lines") or [] if line["category"] == cat]
-    # same rule as the panel: kWh add up within one product (split periods), not across products
-    by_name: dict[str, float] = {}
-    for line in lines:
-        by_name[line["name"]] = by_name.get(line["name"], 0) + line["kwh"]
-    kwh = max(by_name.values(), default=0)
-    return round(sum(line["amount"] for line in lines) / kwh, 4) if kwh else None
-
-
-def _consumption_total(data: dict) -> float | None:
-    return _part(data, production=False)[1]
-
-
-def _consumption_attrs(data: dict) -> dict:
-    inv = _part(data, production=False)[0] or {}
-    attrs = {k: inv.get(k) for k in ("period_start", "period_end", "due_date", "status")}
-    attrs["lines"] = [line for line in inv.get("lines") or [] if line["category"] not in PRODUCTION]
-    return attrs
-
-
-def _production_attrs(data: dict) -> dict:
-    """Period, kWh and lines of the production part only (a mixed invoice also carries consumption)."""
-    inv = _part(data, production=True)[0] or {}
-    lines = [line for line in inv.get("lines") or [] if line["category"] in PRODUCTION]
-    by_name: dict[str, float] = {}
-    for line in lines:
-        by_name[line["name"]] = by_name.get(line["name"], 0) + line["kwh"]
-    return {"period_start": inv.get("period_start"), "kwh": max(by_name.values(), default=None), "lines": lines}
-
-
-def _line_sensor(key: str, cat: str) -> "MeSensor":
-    return MeSensor(
-        key=key,
-        **SEK,
-        value=lambda d: _line_sum(d, (cat,)),
-        attrs=lambda d: {"period_start": (_latest_with(d, (cat,)) or {}).get("period_start")},
-    )
+PREFIX = "malarenergi_fjarrvarme_"
 
 
 @dataclass(frozen=True, kw_only=True)
-class MeSensor(SensorEntityDescription):
-    value: Callable[[dict], Any]
-    attrs: Callable[[dict], dict | None] | None = None
+class FjvSensor(SensorEntityDescription):
+    value_key: str
+    object_suffix: str
 
 
-KWH = dict(native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR, device_class=SensorDeviceClass.ENERGY)
-SEK = dict(native_unit_of_measurement="SEK", device_class=SensorDeviceClass.MONETARY)
+ENERGY = {
+    "native_unit_of_measurement": UnitOfEnergy.KILO_WATT_HOUR,
+    "device_class": SensorDeviceClass.ENERGY,
+}
+# Löpande fönster och jämförelser kan både öka och minska. Home Assistant tillåter
+# därför inte energidevice_class tillsammans med state_class measurement här.
+KWH_MEASURE = {
+    "native_unit_of_measurement": UnitOfEnergy.KILO_WATT_HOUR,
+    "state_class": SensorStateClass.MEASUREMENT,
+}
+KWH_CHANGE = dict(KWH_MEASURE)
 
-SENSORS: tuple[MeSensor, ...] = (
-    MeSensor(
-        key="consumption_yesterday",
-        **KWH,
-        value=lambda d: _day(d, "CONSUMPTION", "consumption", 1),
-        attrs=lambda d: {"latest_day": _latest_day(d, "CONSUMPTION")},
+SENSORS: tuple[FjvSensor, ...] = (
+    FjvSensor(
+        key="k",
+        value_key="k",
+        object_suffix="uppvarmning_kwh_graddag",
+        name="Uppvärmning kWh/graddag",
+        icon="mdi:radiator",
+        native_unit_of_measurement="kWh/°C·dygn",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
     ),
-    MeSensor(
-        key="consumption_month",
-        **KWH,
-        state_class=SensorStateClass.TOTAL,
-        value=lambda d: _month(d, "CONSUMPTION", "consumption"),
+    FjvSensor(
+        key="k_sasong",
+        value_key="k_sasong",
+        object_suffix="uppvarmning_kwh_graddag_sasong_sep_nu",
+        name="Uppvärmning kWh/graddag (säsong, kräver 40 kalla dygn)",
+        icon="mdi:radiator",
+        native_unit_of_measurement="kWh/°C·dygn",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
     ),
-    MeSensor(
-        key="production_yesterday",
-        **KWH,
-        value=lambda d: _day(d, "PRODUCTION", "production", 1),
-        attrs=lambda d: {"latest_day": _latest_day(d, "PRODUCTION")},
+    FjvSensor(
+        key="sasongsunderlag",
+        value_key="sasongsunderlag",
+        object_suffix="sasongsunderlag_kalla_dygn",
+        name="Säsongsunderlag (kalla dygn)",
+        icon="mdi:counter",
+        native_unit_of_measurement="dygn",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
     ),
-    MeSensor(
-        key="production_month",
-        **KWH,
-        state_class=SensorStateClass.TOTAL,
-        value=lambda d: _month(d, "PRODUCTION", "production"),
+    FjvSensor(
+        key="bas",
+        value_key="bas",
+        object_suffix="basforbrukning_kwh_dag",
+        name="Basförbrukning kWh/dag",
+        icon="mdi:water-boiler",
+        native_unit_of_measurement="kWh/dag",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
     ),
-    MeSensor(
-        key="cost_month",
-        **SEK,
-        value=lambda d: _month(d, "CONSUMPTION", "cost"),
-        attrs=lambda d: {"energy": _month(d, "CONSUMPTION", "costEL"), "grid": _month(d, "CONSUMPTION", "costELEXT")},
+    FjvSensor(
+        key="r2",
+        value_key="r2",
+        object_suffix="modellens_forklaringsgrad",
+        name="Modellens förklaringsgrad",
+        icon="mdi:chart-bell-curve",
+        native_unit_of_measurement="%",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
     ),
-    MeSensor(key="compensation_month", **SEK, value=lambda d: _month(d, "PRODUCTION", "compensation")),
-    MeSensor(
-        key="peak_power_month",
+    FjvSensor(
+        key="dd30",
+        value_key="dd30",
+        object_suffix="graddagar_senaste_30_dagar",
+        name="Graddagar senaste 30 dagar",
+        icon="mdi:thermometer-lines",
+        native_unit_of_measurement="°C·dygn",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    FjvSensor(
+        key="kwh30",
+        value_key="kwh30",
+        object_suffix="forbrukning_senaste_30_dagar",
+        name="Förbrukning senaste 30 dagar",
+        icon="mdi:fire",
+        **KWH_MEASURE,
+    ),
+    FjvSensor(
+        key="total",
+        value_key="total",
+        object_suffix="fjarrvarme_totalt",
+        name="Fjärrvärme totalt",
+        icon="mdi:fire",
+        **ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+    ),
+    FjvSensor(
+        key="manad_kwh",
+        value_key="manad_kwh",
+        object_suffix="fjarrvarme_manad",
+        name="Fjärrvärme innevarande månad",
+        icon="mdi:calendar-month",
+        **KWH_MEASURE,
+    ),
+    FjvSensor(
+        key="manad_kr",
+        value_key="manad_kr",
+        object_suffix="fjarrvarme_manad_kostnad",
+        name="Fjärrvärme månad kostnad",
+        icon="mdi:cash",
+        native_unit_of_measurement="kr",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    FjvSensor(
+        key="kr_per_dd",
+        value_key="kr_per_dd",
+        object_suffix="uppvarmningskostnad_kr_graddag",
+        name="Uppvärmningskostnad kr/graddag",
+        icon="mdi:cash-multiple",
+        native_unit_of_measurement="kr/°C·dygn",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    FjvSensor(
+        key="norm_kwh",
+        value_key="norm_kwh",
+        object_suffix="fjarrvarme_normalarskorrigerad_manad",
+        name="Fjärrvärme normalårskorrigerad (senaste avräknade månad)",
+        icon="mdi:weather-sunny",
+        **KWH_MEASURE,
+    ),
+    FjvSensor(
+        key="effekt",
+        value_key="effekt",
+        object_suffix="effekt_nu",
+        name="Effekt (senaste avräknade timme)",
+        icon="mdi:flash",
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         device_class=SensorDeviceClass.POWER,
-        value=lambda d: ((d.get("CONSUMPTION") or {}).get("peak") or {}).get("peakPowerConsumption"),
-        attrs=lambda d: {
-            k: ((d.get("CONSUMPTION") or {}).get("peak") or {}).get(k)
-            for k in ("dateTime", "costExclVat", "peakPowerModel")
-        },
-    ),
-    MeSensor(
-        key="latest_invoice",
-        **SEK,
-        value=lambda d: (_latest_invoice(d) or {}).get("amount"),
-        attrs=lambda d: {
-            **{k: v for k, v in (_latest_invoice(d) or {}).items()},
-            "invoices": (d.get("invoices") or [])[:24],
-        },
-    ),
-    MeSensor(
-        key="invoice_consumption_total",
-        **SEK,
-        # from the consumption lines, symmetrical with the payout sensor: a production credit on the same
-        # invoice must not shrink it (or hide the invoice when the net turns negative)
-        value=lambda d: _consumption_total(d),
-        attrs=lambda d: _consumption_attrs(d),
-    ),
-    MeSensor(
-        key="invoice_production_total",
-        **SEK,
-        # from production lines, so a payout netted into a consumption invoice still counts
-        value=lambda d: _part(d, production=True)[1],  # lines, else the whole payout invoice; 0 kr stays 0
-        attrs=lambda d: _production_attrs(d),
-    ),
-    *(
-        _line_sensor(f"invoice_{cat}", cat)
-        for cat in (
-            "grid_fixed",
-            "grid_transfer",
-            "energy_tax",
-            "power_fee",
-            "spot_energy",
-            "supply_markup",
-            "supply_fixed",
-            "broadband",
-            "other",
-        )
-    ),
-    MeSensor(
-        key="grid_transfer_price",
-        native_unit_of_measurement="SEK/kWh",
-        icon="mdi:transmission-tower",
-        value=lambda d: _line_rate(d, "grid_transfer"),
-        attrs=lambda d: {"period_start": (_latest_with(d, ("grid_transfer",)) or {}).get("period_start")},
-    ),
-    MeSensor(
-        key="unpaid_invoices",
-        icon="mdi:file-alert",
         state_class=SensorStateClass.MEASUREMENT,
-        value=lambda d: sum(1 for i in d.get("invoices") or [] if not i["closed"] and (i["amount"] or 0) > 0),
     ),
-    MeSensor(key="overdue_invoices", icon="mdi:file-clock", value=lambda d: d.get("overdue")),
-    MeSensor(
-        key="fuse_size",
-        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
-        device_class=SensorDeviceClass.CURRENT,
+    FjvSensor(
+        key="flode",
+        value_key="flode",
+        object_suffix="flode",
+        name="Flöde (senaste avräknade timme)",
+        icon="mdi:water-pump",
+        native_unit_of_measurement="m³/h",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    FjvSensor(
+        key="avkylning",
+        value_key="avkylning",
+        object_suffix="avkylning_qw_effektivitet",
+        name="Avkylning QW (senaste avräknade timme)",
+        icon="mdi:snowflake-melt",
+        native_unit_of_measurement="%",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    FjvSensor(
+        key="alder",
+        value_key="alder",
+        object_suffix="energidatats_alder",
+        name="Energidatats ålder",
+        icon="mdi:timer-alert-outline",
+        native_unit_of_measurement="h",
+        state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value=lambda d: int("".join(c for c in (d.get("fuse") or "") if c.isdigit()) or 0) or None,
     ),
-    MeSensor(
-        key="han_port",
-        icon="mdi:ethernet",
-        device_class=SensorDeviceClass.ENUM,
-        options=["open", "closed", "pendingopen", "pendingclose", "unknown"],
-        value=lambda d: (next(iter((d.get("han") or {}).values()), "") or "unknown").lower(),
+    FjvSensor(
+        key="temp30",
+        value_key="temp30",
+        object_suffix="utetemperatur_30_dygn",
+        name="Utetemperatur 30 dygn",
+        icon="mdi:thermometer",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
     ),
-    MeSensor(key="unread_messages", icon="mdi:email-outline", value=lambda d: d.get("unread")),
+    FjvSensor(
+        key="vatten",
+        value_key="vatten",
+        object_suffix="vatten_manad",
+        name="Vatten i år",
+        icon="mdi:water",
+        native_unit_of_measurement="m³",
+        device_class=SensorDeviceClass.WATER,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+    ),
+    FjvSensor(
+        key="senast",
+        value_key="senast",
+        object_suffix="senaste_hamtning",
+        name="Senaste hämtning",
+        icon="mdi:clock-check",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    FjvSensor(
+        key="matvarde",
+        value_key="matvarde",
+        object_suffix="senaste_matvarde",
+        name="Senaste mätvärde",
+        icon="mdi:calendar-check",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    FjvSensor(
+        key="energidata",
+        value_key="energidata",
+        object_suffix="energidata_senaste_avraknade_timme",
+        name="Energidata senaste avräknade timme",
+        icon="mdi:timer-sand",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    FjvSensor(
+        key="k30",
+        value_key="k30",
+        object_suffix="uppvarmning_kwh_graddag_30_dygn",
+        name="Uppvärmning kWh/graddag (30 dygn)",
+        icon="mdi:radiator",
+        native_unit_of_measurement="kWh/°C·dygn",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+    ),
+    FjvSensor(
+        key="besparing_kwh",
+        value_key="besparing_kwh",
+        object_suffix="atgard_besparing_kwh_ar",
+        name="Atgärd: besparing kWh/år",
+        icon="mdi:leaf",
+        native_unit_of_measurement="kWh/år",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    FjvSensor(
+        key="besparing_kr",
+        value_key="besparing_kr",
+        object_suffix="atgard_besparing_kr_ar",
+        name="Atgärd: besparing kr/år",
+        icon="mdi:cash-check",
+        native_unit_of_measurement="kr/år",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    FjvSensor(
+        key="gradtimmar30",
+        value_key="gradtimmar30",
+        object_suffix="gradtimmar_senaste_30_dagar",
+        name="Gradtimmar senaste 30 dagar",
+        icon="mdi:timer-outline",
+        native_unit_of_measurement="°C·h",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    FjvSensor(
+        key="k_timvis_30d",
+        value_key="k_timvis_30d",
+        object_suffix="uppvarmning_kwh_graddag_timvis_30_dygn",
+        name="Uppvärmning kWh/graddag (timvis, 30 dygn)",
+        icon="mdi:radiator",
+        native_unit_of_measurement="kWh/°C·dygn",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+    ),
+    FjvSensor(
+        key="forandring30",
+        value_key="forandring30",
+        object_suffix="forandring_mot_samma_period_i_fjol_30_dygn",
+        name="Förändring mot samma period i fjol (30 dygn)",
+        icon="mdi:chart-line-variant",
+        **KWH_CHANGE,
+    ),
+    FjvSensor(
+        key="forandring_dag",
+        value_key="forandring_dag",
+        object_suffix="forandring_mot_samma_dygn_i_fjol",
+        name="Förändring mot samma dygn i fjol",
+        icon="mdi:calendar-today",
+        **KWH_CHANGE,
+    ),
+    FjvSensor(
+        key="forandring7",
+        value_key="forandring7",
+        object_suffix="forandring_mot_samma_period_i_fjol_7_dygn",
+        name="Förändring mot samma period i fjol (7 dygn)",
+        icon="mdi:flash",
+        **KWH_CHANGE,
+    ),
+    FjvSensor(
+        key="forandring14",
+        value_key="forandring14",
+        object_suffix="forandring_mot_samma_period_i_fjol_14_dygn",
+        name="Förändring mot samma period i fjol (14 dygn)",
+        icon="mdi:chart-timeline-variant",
+        **KWH_CHANGE,
+    ),
+    FjvSensor(
+        key="ua",
+        value_key="ua",
+        object_suffix="varmeforlustkoefficient_innetemp_oberoende",
+        name="Värmeförlustkoefficient (innetemp-oberoende)",
+        icon="mdi:home-thermometer",
+        native_unit_of_measurement="W/K",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+    ),
+    FjvSensor(
+        key="forandring_just",
+        value_key="forandring_just",
+        object_suffix="forandring_mot_i_fjol_innetemp_justerad_30_dygn",
+        name="Förändring mot i fjol, innetemp-justerad (30 dygn)",
+        icon="mdi:home-thermometer-outline",
+        **KWH_CHANGE,
+    ),
+    FjvSensor(
+        key="forandring_ar",
+        value_key="forandring_ar",
+        object_suffix="forandring_mot_samma_period_i_fjol_i_ar",
+        name="Förändring mot samma period i fjol (i år)",
+        icon="mdi:calendar-range",
+        **KWH_CHANGE,
+    ),
+    FjvSensor(
+        key="besparing_timvis_kwh",
+        value_key="besparing_timvis_kwh",
+        object_suffix="atgard_timvis_besparing_kwh_ar",
+        name="Åtgärd timvis: besparing kWh/år",
+        icon="mdi:leaf",
+        native_unit_of_measurement="kWh/år",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    FjvSensor(
+        key="besparing_timvis_kr",
+        value_key="besparing_timvis_kr",
+        object_suffix="atgard_timvis_besparing_kr_ar",
+        name="Åtgärd timvis: besparing kr/år",
+        icon="mdi:cash-check",
+        native_unit_of_measurement="kr/år",
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
 )
-
-
-async def async_setup_entry(hass, entry, add):
-    coord = entry.runtime_data
-    add([MeEntity(coord, entry, d) for d in SENSORS] + [ConnectionSensor(coord, entry)])
 
 
 def _device(entry) -> DeviceInfo:
     return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
-        name="Mälarenergi",
+        name="Mälarenergi fjärrvärme",
         manufacturer="Mälarenergi",
+        model="Fjärrvärme",
         entry_type=DeviceEntryType.SERVICE,
         configuration_url="https://mitt.malarenergi.se",
     )
 
 
-class MeEntity(CoordinatorEntity, SensorEntity):
+class FjvSensorEntity(CoordinatorEntity[MalarenergiCoordinator], SensorEntity):
     _attr_has_entity_name = True
-    # the invoice history (with line items) is for live use (panel, other integrations), not for the
-    # recorder: it exceeds the 16 KB attribute limit and would bloat the database
-    _unrecorded_attributes = frozenset({"invoices", "lines"})
-    entity_description: MeSensor
+    entity_description: FjvSensor
 
-    def __init__(self, coord, entry, desc: MeSensor):
-        super().__init__(coord)
-        self.entity_description = desc
-        self._attr_translation_key = desc.key
-        self._attr_unique_id = f"{entry.entry_id}_{desc.key}"
+    def __init__(self, coordinator: MalarenergiCoordinator, entry, description: FjvSensor) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_device_info = _device(entry)
+        # Behåll MQTT-entiteternas id:n så att historik och statistik hänger ihop.
+        self.entity_id = f"sensor.{PREFIX}{description.object_suffix}"
 
     @property
-    def native_value(self):
-        return self.entity_description.value(self.coordinator.data or {})
+    def native_value(self) -> Any:
+        return ((self.coordinator.data or {}).get("values") or {}).get(self.entity_description.value_key)
 
     @property
-    def last_reset(self):
-        if self.entity_description.state_class == SensorStateClass.TOTAL:
-            return dt_util.start_of_local_day().replace(day=1)
-        return None
-
-    @property
-    def extra_state_attributes(self):
-        f = self.entity_description.attrs
-        return f(self.coordinator.data or {}) if f else None
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        return ((self.coordinator.data or {}).get("attrs") or {}).get(self.entity_description.value_key)
 
 
-class ConnectionSensor(CoordinatorEntity, SensorEntity):
+class AuthStatusSensor(CoordinatorEntity[MalarenergiCoordinator], SensorEntity):
+    """Alltid tillgänglig, även när datahämtningen är pausad av en utgången inloggning."""
+
     _attr_has_entity_name = True
-    _attr_translation_key = "connection"
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Inloggning"
     _attr_icon = "mdi:account-check"
 
-    def __init__(self, coord, entry):
-        super().__init__(coord)
-        self._attr_unique_id = f"{entry.entry_id}_connection"
+    def __init__(self, coordinator: MalarenergiCoordinator, entry) -> None:
+        super().__init__(coordinator)
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_inloggning"
         self._attr_device_info = _device(entry)
-
-    @property
-    def native_value(self):
-        return "connected" if self.coordinator.last_update_success else "error"
+        self.entity_id = f"sensor.{PREFIX}inloggning"
 
     @property
     def available(self) -> bool:
         return True
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.auth_status
+
+    @property
+    def icon(self) -> str:
+        return "mdi:account-alert" if self.coordinator.auth_status == AUTH_EXPIRED else "mdi:account-check"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        tokens = self._entry.data.get("tokens") or {}
+        expires = tokens.get("expires_at")
+        return {
+            "inloggning_giltig": self.coordinator.auth_status == AUTH_VALID,
+            "datahämtning_pausad": self.coordinator.auth_paused,
+            "fel": self.coordinator.auth_error,
+            "åtkomsttoken_giltig_till": (
+                datetime.fromtimestamp(float(expires), tz=timezone.utc) if isinstance(expires, (int, float)) else None
+            ),
+        }
+
+
+async def async_setup_entry(hass, entry, async_add_entities: Callable) -> None:
+    coordinator: MalarenergiCoordinator = entry.runtime_data
+    async_add_entities(
+        [FjvSensorEntity(coordinator, entry, description) for description in SENSORS]
+        + [AuthStatusSensor(coordinator, entry)]
+    )

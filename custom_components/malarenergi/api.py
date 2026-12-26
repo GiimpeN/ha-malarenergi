@@ -28,6 +28,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
@@ -307,3 +308,46 @@ class MalarenergiClient:
 
     def c(self, suffix: str, version: int = 2) -> str:
         return f"/api/v{version}/customers/{self.customer_id}{suffix}"
+
+    # ---- fjärrvärme, väder och mätvärden -------------------------------------------------------
+
+    async def facilities(self) -> list[dict[str, Any]]:
+        """Alla fastigheter på kontot, utplattade ur API:ets sidindelning."""
+        body = await self.get(self.c("/facilities", 2), pageSize=10000)
+        return [item for page in body.get("data", []) for item in page.get("items", [])]
+
+    async def fjv_series(
+        self,
+        facility_key: str,
+        metering_point_id: str,
+        resolution: str,
+        start: datetime,
+        end: datetime,
+        *,
+        realtime: bool = False,
+        service: str = "fjv",
+    ) -> dict[str, Any]:
+        """Fjärrvärmeserien. Det externa API:et vill ha ISO-tider i UTC."""
+        return await self.get(
+            self.c(f"/infraserviceSeries/{service}", 2),
+            meteringPointId=metering_point_id,
+            facilityKey=facility_key,
+            resolution=resolution,
+            privateCustomer="true",
+            **{"from": _iso_utc(start), "to": _iso_utc(end)},
+        )
+
+    async def weather(self, metering_point_id: str, resolution: str, start: datetime, end: datetime) -> dict[str, Any]:
+        return await self.get(
+            self.c("/weather/historical", 3),
+            meteringPointId=metering_point_id,
+            resolution=resolution,
+            **{"from": _iso_utc(start), "to": _iso_utc(end)},
+        )
+
+    async def meter_summary(self) -> dict[str, Any]:
+        return await self.get(self.c("/metervalues/summary/current", 3).replace("/customers/", "/dashboard/", 1))
+
+
+def _iso_utc(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")

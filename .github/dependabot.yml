@@ -9,9 +9,3 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-
-  # the dashboard panel (frontend/); custom_components/malarenergi/www/panel.js is a committed build of it
-  - package-ecosystem: "npm"
-    directory: "/frontend"
-    schedule:
-      interval: "weekly"

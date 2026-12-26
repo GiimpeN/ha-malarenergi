@@ -1,138 +1,186 @@
-# ha-malarenergi
+# Mälarenergi fjärrvärme för Home Assistant
 
-Home Assistant custom integration for [Mälarenergi](https://www.malarenergi.se) — the
-electricity grid owner and supplier for Västerås and the Mälardalen area. Logs in to
-**Mitt Mälarenergi** with BankID and brings your account into Home Assistant.
+En HACS-kompatibel anpassad integration för fjärrvärme från Mälarenergi. Den loggar in med
+BankID, hämtar förbrukning, kostnad, mätvärden och väder från Mitt Mälarenergi och räknar ut
+förbrukningsmodeller, besparingar och temperaturberoende direkt i Home Assistant.
 
-> **Status**: 0.7 — BankID login (on the same phone or by QR code) with automatic token refresh, sensors, invoices with line items and PDF download,
-> HAN port control, a sidebar dashboard and optional [PowerHub](https://github.com/8408323/ha-powerhub-cloud)
-> live data and settings. Tested against a real private customer account.
+Integrationen är en vidareutveckling av [8408323/ha-malarenergi](https://github.com/8408323/ha-malarenergi)
+och byter ut elnätsdelen mot fjärrvärme och vatten. Den är inte en officiell integration från
+Mälarenergi. API:erna är omvända från deras webbapp och kan ändras utan förvarning.
 
-Not an official API. Reverse-engineered from the public Mitt Mälarenergi web app — see
-the docstring in [`api.py`](custom_components/malarenergi/api.py) for the login flow and
-endpoints. It can break whenever Mälarenergi changes their site.
+## Funktioner
 
-## Support
+- **BankID i Home Assistant**: öppna BankID på telefonen eller skanna QR-koden från en annan enhet.
+  Inloggningen sker i Home Assistants eget konfigurationsflöde och fungerar från appen.
+- **Automatisk förnyelse**: åtkomsttoken förnyas i bakgrunden med refresh-token. Du behöver normalt
+  bara logga in igen när Mälarenergi faktiskt har avslutat sessionen.
+- **Tydligt utgånget läge**: en utgången session ger statusen `Utgången`, gör dataentiteterna
+  otillgängliga utan att de försvinner, skapar en notis och visar en åtgärd i Home Assistant.
+  Integrationen pausar datahämtningen i stället för att fortsätta anropa API:et med en död token.
+- **Logga in igen-knapp**: knappen `button.malarenergi_fjarrvarme_logga_in_igen` startar ett nytt
+  BankID-flöde. När du har signerat fortsätter den gamla datahämtningen automatiskt. Inga filer,
+  tokens eller kod behöver bytas manuellt.
+- **Bevarad historik**: befintliga entitets-id:n och enhetsnamn behålls så att Home Assistants
+  recorder-historik och långtidsstatistik fortsätter på samma entiteter.
+- **Energianalys**: förbrukning per dygn, graddagar, gradtimmar, basförbrukning, modellens
+  förklaringsgrad, säsongsunderlag, normalårskorrigering, jämförelser mot i fjol, innetemperatur-
+  justering, värmeförlustkoefficient och åtgärdsbesparingar.
+- **Mätvärden och kostnader**: total förbrukning, innevarande månads förbrukning och kostnad,
+  aktuell effekt, flöde, avkylning, utetemperatur, vattenförbrukning och datats ålder.
+- **Konfigurerbart**: hämtningsintervall, pris, graddagströskel, normalår, tidskonstant,
+  inomhustemperatursensorer och åtgärdsdatum ändras under integrationens alternativ.
 
-If you find this integration useful, you can buy me a coffee ☕
+## Krav
 
-[![Buy me a coffee](https://img.buymeacoffee.com/button-api/?text=Buy+me+a+coffee&emoji=&slug=jhara&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff)](https://www.buymeacoffee.com/jhara)
+- Home Assistant 2025.12 eller nyare.
+- Ett konto hos Mitt Mälarenergi med BankID och minst en fjärrvärmemätare.
+- Internetanslutning från Home Assistant. Ingen extra tjänst, container eller Windows-dator behövs.
 
-## Installation
+## Installation med HACS
 
-### HACS (recommended)
+Integrationen finns inte i HACS standardbutik. Lägg till den som ett anpassat arkiv:
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=8408323&repository=ha-malarenergi&category=integration)
+1. Öppna **HACS → Integrationer**.
+2. Öppna menyn med tre punkter och välj **Anpassade arkiv**.
+3. Lägg till `https://github.com/GiimpeN/ha-malarenergi` med kategorin **Integration**.
+4. Sök efter **Mälarenergi fjärrvärme** och välj **Ladda ner**.
+5. Starta om Home Assistant.
 
-Not (yet) in the HACS default store, so add it as a custom repository:
+Vid uppdateringar gör HACS samma sak igen. Integrationen har samma domän som originalet
+`8408323/ha-malarenergi`. Kör inte båda versionerna samtidigt. Om originalet redan är installerat
+ska det tas bort innan den här versionen läggs till.
 
-1. In HACS, go to **Integrations → ⋮ → Custom repositories**.
-2. Add `https://github.com/8408323/ha-malarenergi` as an **Integration**.
-3. Search for **Mälarenergi** and click **Download**.
-4. Restart Home Assistant.
+### Manuell installation
 
-### Manual
+Kopiera katalogen `custom_components/malarenergi` till Home Assistants
+`config/custom_components/malarenergi` och starta om Home Assistant.
 
-1. Copy `custom_components/malarenergi/` to your HA `config/custom_components/` directory.
-2. Restart Home Assistant.
+## Konfiguration
 
-## Screenshots
+1. Gå till **Inställningar → Enheter och tjänster → Lägg till integration** och sök på
+   **Mälarenergi fjärrvärme**.
+2. Välj **Lägg till**. Nästa steg visar länkar till BankID:
+   - **Öppna BankID** startar BankID-appen på enheten där Home Assistant visas.
+   - **Öppna inloggningssidan** visar en QR-kod som kan skannas med BankID på en annan enhet.
+3. Signera i BankID. Flödet fortsätter automatiskt när Mälarenergi har svarat. Om dialogen står
+   kvar kan du trycka på **Nästa**.
+4. Har kontot flera fjärrvärmemätare får du välja mätställe. Annars läggs mätaren till direkt.
 
-The sidebar dashboard, shown with **made-up demo data** (no real account): see
-[`docs/demo/demo.html`](docs/demo/demo.html), which feeds the real panel bundle generated numbers.
+Inloggningsförsöket gäller i åtta minuter. En BankID-order som ingen har signerat förnyas medan
+försöket är aktivt. Det går bra att börja om från början om tiden hinner gå ut.
 
-| Overview | History |
-|---|---|
-| ![Overview: this month's KPIs, last 30 days and live PowerHub power per phase](https://raw.githubusercontent.com/8408323/ha-malarenergi/main/docs/images/panel_overview.png) | ![History: a year per month, with zoom and period totals](https://raw.githubusercontent.com/8408323/ha-malarenergi/main/docs/images/panel_history.png) |
-| **Invoices** | **Settings** |
-| ![Invoices: year totals, line items of an invoice and PDF download](https://raw.githubusercontent.com/8408323/ha-malarenergi/main/docs/images/panel_invoices.png) | ![Settings: language, notifications, account and PowerHub](https://raw.githubusercontent.com/8408323/ha-malarenergi/main/docs/images/panel_settings.png) |
+### Alternativ
 
-## Configuration
+Efter installationen kan du öppna **Konfigurera** på integrationen och ändra:
 
-1. Go to **Settings → Devices & Services → Add Integration**, search for **Mälarenergi**.
-2. Click **Submit**. A new window opens with both ways to sign in:
-   - **On a phone or tablet** (also in the Home Assistant app): tap **Open BankID on this device**
-     ("Öppna BankID på den här enheten"). The BankID app opens; sign, then switch back to Home Assistant
-     yourself. The login finishes on its own. The same button is also in the HA dialog itself, so it works
-     even if the window didn't open.
-   - **From another device**: scan the **live BankID QR code** (it updates every second, like on Mitt
-     Mälarenergi) with the BankID app. Allow pop-ups for your HA address if the window doesn't open, or
-     use the *Open the login page* link in the dialog.
-3. When the window says "✓ Inloggad" it closes and the integration is added.
+| Inställning | Standard | Betydelse |
+| --- | --- | --- |
+| Hämta ny data var | 240 minuter | Intervall mellan fullständiga datahämtningar |
+| Pris per kWh | 0,975 kr | Används för kostnad och besparing i kronor |
+| Graddagströskel | 17 °C | Utetemperatur under värdet räknas som graddagar |
+| Normala graddagar per år | 4000 °C·dygn | Används för normalårskorrigering |
+| Snabbanalysens fönster | 30 dygn | Antal hela dygn i den snabba jämförelsen |
+| Tidskonstant för gradtimmar | 12 timmar | Hur länge tidigare utetemperatur påverkar effekten |
+| Minsta antal timmar för modellen | 200 timmar | Minsta underlag för den timvisa modellen |
+| Historikens startdatum | 2025-01-01 | Första datum som hämtas från Mälarenergi |
+| Besiktningsdatum | 2026-09-29 | Ett eller flera datum, kommaseparerade, för åtgärdsbesparing |
+| Inomhustemperatursensorer | `sensor.sovrum_temp_temperature`, `sensor.tvattstuga_temp_temperature` | Entiteter vars långtidsstatistik används för innetemperatur |
+| Startdatum för inomhustemperatur | 2026-07-01 | Första datum för inomhustemperaturstatistiken |
 
-The login window stays open for 8 minutes; a BankID order nobody signed is renewed automatically every
-30 seconds. After that the window says the time ran out — start again from step 1.
+## Inloggning och utgånget läge
 
-Logging in again works the same way: from Home Assistant's **Authentication expired for Mälarenergi**
-repair (or the reauthentication prompt under **Settings → Devices & services**), or from the
-Mälarenergi panel (**Settings → Log in again with BankID**). When the login expires you also get a
-notification, unless you turned that alert off in the panel's settings.
+Mitt Mälarenergi använder OpenID Connect med BankID. Integrationen sparar åtkomsttoken och
+refresh-token i Home Assistants konfigurationspost. Personnummer eller BankID-lösenord hanteras
+aldrig av integrationen.
 
-## Authentication
+När en förnyelse avvisas eller ett API-anrop svarar att sessionen är ogiltig:
 
-Mitt Mälarenergi uses an OpenID Connect login (public web client, authorization code +
-PKCE) with BankID. The integration stores the resulting **refresh token** in the config
-entry and renews the access token in the background, so you normally don't need to scan
-again. If Mälarenergi revokes or expires the session, HA's standard **reauth** flow asks
-you to log in once more.
+1. Sätts enheten till pausat läge. Inga ytterligare Mälarenergi-anrop görs förrän en ny inloggning
+   har gett nya tokens.
+2. Visar `sensor.malarenergi_fjarrvarme_inloggning` värdet **Utgången**. Attributen visar om
+   datahämtningen är pausad och vilket fel Mälarenergi lämnade.
+3. Blir övriga fjärrvärmesensorer otillgängliga medan deras senaste värden och historik finns kvar.
+4. Skapas en notis och en åtgärd i Home Assistant. Du kan också trycka på
+   **Logga in igen**-knappen på enheten.
+5. När BankID-inloggningen lyckas ersätts tokens i konfigurationsposten och Home Assistant laddar
+   om integrationen. Datahämtningen återupptas av sig själv.
 
-Your personal number is never entered or stored — BankID handles identification.
+Knappen och inloggningsstatusen är alltid tillgängliga, även när resten av integrationen väntar
+på en ny inloggning. En vanlig utgången åtkomsttoken är inte samma sak som en utgången session:
+åtkomsttoken förnyas automatiskt så länge refresh-token är giltig.
 
-## Features
+## Entiteter
 
-- **Dashboard** in the sidebar (React) with five tabs:
-  - *Overview*: this month's consumption, production, net cost and power peak, last 30 days chart
-  - *History*: any day (per hour), month (per day) or year (per month), step back in time, zoom, period totals
-  - *Invoices*: paginated list, year-to-date totals, click a row for its line items (grid fee, transfer,
-    energy tax, spot, supplier fees, broadband, …), one-click PDF download
-  - *Contracts*: active and ended contracts (grid, supply, production, broadband) with fuse size and grid area
-  - *Settings*: language (English, Svenska, Norsk, Dansk, Suomi, Íslenska — default follows Home Assistant),
-    notification targets and events, BankID re-login, invoices per page, and PowerHub (below)
-- **PowerHub (optional)**: [PowerHub](https://github.com/8408323/ha-powerhub-cloud) is a
-  separate integration for the HAN-port reader. When it is installed and its meter belongs to this facility,
-  the Overview shows live grid power and per-phase load against the main fuse, and *Settings → PowerHub*
-  shows its status and edits its settings (home, fuse and alert limits, alert rules). Without it, the card
-  links to HACS or starts PowerHub's setup. Each integration also works on its own.
-- Notifications (opt-in, to any `notify` service): new invoice, overdue invoice, HAN port changed, login expired
-- Sensors: consumption and production (yesterday / this month), cost (energy + grid) and production
-  compensation this month, monthly power peak, latest invoice (24-invoice history attribute), unpaid
-  and overdue invoices, fuse size, unread messages, connection status
-- Invoice sensors (latest invoice, in SEK incl. VAT): consumption total, production payout, and one sensor
-  per line type — fixed grid fee (fuse), grid transfer, energy tax, power fee, spot energy, supplier
-  markup, supplier fixed fee, broadband, other — plus the **grid transfer price** (SEK/kWh), so a tariff
-  change shows up in HA and can feed your own price templates
-- Each invoice is classified (consumption / production) with metered kWh, fixed fees, power fee and
-  other one-off charges, so you can check it against your own metering
-- **HAN port** status sensor and on/off switch. Turning it off disconnects local meter readers
-  (e.g. Mälarenergi PowerHub) from the meter.
-- `malarenergi.download_invoice` action (PDF, temporary link valid 10 minutes) and a
-  `malarenergi_new_invoice` event fired once per new invoice
+Enheten **Mälarenergi &lt;mätställets adress&gt;** samlar sensorerna och knappen. Några viktiga id:n:
 
-## Dashboard
+| Entitet | Innehåll |
+| --- | --- |
+| `sensor.malarenergi_fjarrvarme_inloggning` | `Giltig` eller `Utgången`, samt fel och pausstatus |
+| `button.malarenergi_fjarrvarme_logga_in_igen` | Startar en ny BankID-inloggning |
+| `sensor.malarenergi_fjarrvarme_fjarrvarme_totalt` | Ackumulerad förbrukning, aldrig lägre än tidigare publicerat värde |
+| `sensor.malarenergi_fjarrvarme_fjarrvarme_manad` | Förbrukning innevarande månad |
+| `sensor.malarenergi_fjarrvarme_fjarrvarme_manad_kostnad` | Kostnad innevarande månad |
+| `sensor.malarenergi_fjarrvarme_uppvarmning_kwh_graddag` | Värmebehov per graddag |
+| `sensor.malarenergi_fjarrvarme_basforbrukning_kwh_dag` | Varmvatten- och grundlast |
+| `sensor.malarenergi_fjarrvarme_modellens_forklaringsgrad` | Hur mycket av variationen modellen förklarar |
+| `sensor.malarenergi_fjarrvarme_effekt_nu` | Senaste avräknade timmens effekt |
+| `sensor.malarenergi_fjarrvarme_senaste_hamtning` | När data senast hämtades |
+| `sensor.malarenergi_fjarrvarme_forandring_mot_samma_period_i_fjol_30_dygn` | Minskning eller ökning mot i fjol |
+| `sensor.malarenergi_fjarrvarme_varmeforlustkoefficient_innetemp_oberoende` | Värmeförlust i W/K |
+| `sensor.malarenergi_fjarrvarme_atgard_besparing_kwh_ar` | Uppskattad besparing efter angivna åtgärdsdatum |
 
-The integration adds a **Mälarenergi** item to the sidebar, following your Home Assistant language
-(Swedish or English). Source is in [`frontend/`](frontend/) (React + Vite + Recharts); the built bundle is
-committed to `custom_components/malarenergi/www/` so HACS installs need no build step.
+Den fullständiga listan finns i `custom_components/malarenergi/sensor.py`. Entiteternas attribut
+innehåller underlag, antal dygn eller timmar, osäkerhet och en förklaring när ett värde inte kan
+beräknas. Ett otillräckligt underlag visas som okänt i stället för som en påhittad nolla.
 
-## Development
+### Historik och uppgradering
 
-The `homeassistant` PyPI package isn't a dependency — tests stub the HA symbols used.
-Captured API responses are never committed (`captures/` and `*.local.json` are ignored)
-because they contain personal data.
+Integrationen använder samma entitets-id:n som den tidigare MQTT-baserade insamlaren. Om du byter
+från den ska du stoppa den gamla insamlaren och ta bort dess MQTT-discovery och gamla enhet innan
+du tar bort och lägger till integrationen på nytt. Låt Home Assistant behålla entiteternas
+historik i stället för att byta namn på dem till `_2`. Lokal energilagring för totalsumman ligger
+i `.storage/malarenergi.<post-id>.energy_state`.
 
-```bash
+## Så beräknas analysen
+
+- **Dygn** byggs av kompletta timvärden för fjärrvärme. Den innevarande dagen och ofullständiga
+  timmar räknas inte som hela dygn.
+- **Graddagar** är dagens medeltemperatur under tröskeln. En linjär modell ger värmebehov per
+  graddag och grundlast. Kräver minst 40 kalla dygn för säsongsvärdet.
+- **Gradtimmar** viktar utetemperaturen med en tidskonstant på 12 timmar och jämför mot faktisk
+  förbrukning. Den timvisa modellen kräver ett större underlag och redovisar osäkerhet.
+- **Jämförelser mot i fjol** använder samma kalenderperiod och justeras för skillnader i
+  utetemperatur. Daglig och årlig jämförelse finns också.
+- **Innetemperatur** hämtas från Home Assistants långtidsstatistik för de sensorer du anger.
+  Värmeförlustkoefficienten och den innetemperaturjusterade jämförelsen visas bara när
+  underlaget räcker och är statistiskt användbart.
+- **Åtgärdsbesparing** jämför kalla timmar före och efter angivna datum, med hänsyn till
+  utetemperatur och osäkerhet. Värdet är en uppskattning och kan bli okänt.
+
+## Integritet och säkerhet
+
+- Integrationskoden skickar endast förfrågningar till Mälarenergis egna domäner för inloggning,
+  kunddata, mätvärden och väder. Inga data skickas till tredjepartstjänster.
+- Den lokala BankID-sidan är bara nåbar med en slumpmässig nyckel per pågående inloggning och
+  fungerar bara medan försöket är aktivt. Den innehåller inga sparade hemligheter.
+- Kontrollera alltid själv källkoden och Mälarenergis villkor innan du använder integrationen med
+  ett konto du inte äger. Det här är ett privat hobbyprojekt utan garanti.
+
+## Utveckling
+
+```sh
 uv sync --dev
-uv run pytest tests/
-(cd frontend && npm ci && npm run build)  # rebuilds custom_components/malarenergi/www/panel.js
-uv run ruff check custom_components/ tests/
-uv run ruff format custom_components/ tests/
-uv run python scripts/screenshots.py      # README screenshots from docs/demo (needs Chrome/Chromium)
+uv run pytest tests -q
+uv run ruff check custom_components tests
+uv run ruff format --check custom_components tests
 ```
 
-## Contributing
+Testerna täcker parsning av mätvärden, tidszoner, energimodellen och att totalsumman aldrig
+minskar. Repot har också GitHub Actions för tester, lint, hassfest och HACS-validering.
 
-Pull requests are welcome. Please open an issue first to discuss what you'd like to change.
+## Licens och tack
 
-## License
-
-MIT
+MIT, se [LICENSE](LICENSE). Bygger på det öppna arbetet i
+[8408323/ha-malarenergi](https://github.com/8408323/ha-malarenergi), inklusive BankID-flödet mot
+Mitt Mälarenergi. Fjärrvärmedelen, analysen och Home Assistant-integrationen är vidareutvecklade
+för den här versionen.

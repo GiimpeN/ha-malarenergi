@@ -1,4 +1,6 @@
 {
-  "name": "Mälarenergi",
-  "homeassistant": "2025.1.0"
+  "name": "Mälarenergi fjärrvärme",
+  "render_readme": true,
+  "homeassistant": "2025.12.0",
+  "country": ["SE"]
 }

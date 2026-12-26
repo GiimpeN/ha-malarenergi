@@ -2,129 +2,67 @@
   "config": {
     "step": {
       "user": {
-        "title": "Mälarenergi",
-        "description": "Logga in med BankID. Ett fönster öppnas där du antingen öppnar BankID-appen på den här enheten eller skannar en QR-kod med BankID på en annan enhet."
+        "title": "Mälarenergi fjärrvärme",
+        "description": "Anslut din fjärrvärmemätare. Du loggar in med BankID i nästa steg."
       },
       "reauth_confirm": {
-        "title": "Logga in igen",
-        "description": "Inloggningen har gått ut. Logga in med BankID igen, med BankID-appen på den här enheten eller genom att skanna en QR-kod."
+        "title": "Inloggningen har gått ut",
+        "description": "Datahämtningen är pausad. Logga in igen med BankID för att fortsätta hämta fjärrvärmedata. Dina sensorer och din historik behålls."
       },
       "bankid": {
         "title": "BankID",
-        "description": "**BankID på den här enheten (t.ex. mobilen):** {open_app}**Öppna BankID på den här enheten**{end}. Signera i BankID-appen och gå sedan tillbaka hit, inloggningen blir klar av sig själv.\n\n**BankID på en annan enhet:** skanna QR-koden i fönstret som öppnades. Öppnades inget fönster? {open_page}Öppna inloggningssidan{end}.\n\nStäng inte den här dialogen."
+        "description": "**BankID på den här enheten:** {open_app}**Öppna BankID**{end}. Signera i BankID-appen och gå sedan tillbaka hit. Inloggningen slutförs automatiskt.\n\n**BankID på en annan enhet:** {open_page}**Öppna inloggningssidan**{end} och skanna QR-koden med BankID.\n\nOm dialogen står kvar när du har signerat trycker du på Nästa."
+      },
+      "bankid_failed": {
+        "title": "BankID-inloggningen gick inte igenom",
+        "description": "{error}\n\nFörsök igen för att starta en ny BankID-inloggning."
+      },
+      "facility": {
+        "title": "Välj mätställe",
+        "description": "Kontot har flera fjärrvärmemätare. Välj den som ska kopplas till Home Assistant."
       }
     },
     "error": {
       "bankid_failed": "BankID-inloggningen misslyckades: {error}",
-      "cannot_connect": "Kunde inte hämta kontot från Mälarenergi."
+      "bankid_pending": "BankID-inloggningen är inte klar än. Signera i BankID och vänta några sekunder innan du trycker på Nästa igen.",
+      "cannot_connect": "Kunde inte hämta kontot från Mälarenergi. Försök igen."
     },
     "abort": {
       "already_configured": "Det här kundkontot är redan tillagt.",
-      "reauth_successful": "Inloggad igen."
+      "reauth_successful": "Inloggningen förnyades. Datahämtningen fortsätter automatiskt.",
+      "no_facility": "Kontot har ingen fjärrvärmemätare som kan användas."
     }
   },
-  "entity": {
-    "sensor": {
-      "connection": {
-        "name": "Anslutning"
-      },
-      "consumption_yesterday": {
-        "name": "Förbrukning igår"
-      },
-      "consumption_month": {
-        "name": "Förbrukning denna månad"
-      },
-      "production_yesterday": {
-        "name": "Produktion igår"
-      },
-      "production_month": {
-        "name": "Produktion denna månad"
-      },
-      "cost_month": {
-        "name": "Kostnad denna månad"
-      },
-      "compensation_month": {
-        "name": "Ersättning produktion denna månad"
-      },
-      "peak_power_month": {
-        "name": "Effekttopp denna månad"
-      },
-      "latest_invoice": {
-        "name": "Senaste faktura"
-      },
-      "unpaid_invoices": {
-        "name": "Obetalda fakturor"
-      },
-      "overdue_invoices": {
-        "name": "Förfallna fakturor"
-      },
-      "fuse_size": {
-        "name": "Säkring"
-      },
-      "han_port": {
-        "name": "HAN-port",
-        "state": {
-          "open": "Öppen",
-          "closed": "Stängd",
-          "pendingopen": "Öppnas",
-          "pendingclose": "Stängs",
-          "unknown": "Okänd"
-        }
-      },
-      "unread_messages": {
-        "name": "Olästa meddelanden"
-      },
-      "invoice_consumption_total": {
-        "name": "Senaste förbrukningsfaktura"
-      },
-      "invoice_production_total": {
-        "name": "Senaste produktionsersättning"
-      },
-      "invoice_grid_fixed": {
-        "name": "Faktura: elnät fast avgift (säkring)"
-      },
-      "invoice_grid_transfer": {
-        "name": "Faktura: elöverföring"
-      },
-      "invoice_energy_tax": {
-        "name": "Faktura: energiskatt"
-      },
-      "invoice_power_fee": {
-        "name": "Faktura: effektavgift"
-      },
-      "invoice_spot_energy": {
-        "name": "Faktura: el (spotpris)"
-      },
-      "invoice_supply_markup": {
-        "name": "Faktura: elhandel påslag"
-      },
-      "invoice_supply_fixed": {
-        "name": "Faktura: elhandel fast avgift"
-      },
-      "invoice_broadband": {
-        "name": "Faktura: bredband"
-      },
-      "invoice_other": {
-        "name": "Faktura: övrigt"
-      },
-      "grid_transfer_price": {
-        "name": "Grid transfer price"
-      }
-    },
-    "switch": {
-      "han_port": {
-        "name": "HAN-port"
-      }
-    }
-  },
-  "services": {
-    "download_invoice": {
-      "name": "Ladda ner faktura",
-      "description": "Hämtar en faktura som PDF och returnerar en tillfällig länk (giltig 10 minuter).",
-      "fields": {
-        "invoice_id": {
-          "name": "Faktura-id",
-          "description": "Från attributet invoices på sensorn Senaste faktura."
+  "options": {
+    "step": {
+      "init": {
+        "title": "Inställningar för Mälarenergi fjärrvärme",
+        "description": "Justera hämtning, modell och temperatursensorer. Standardvärdena motsvarar den tidigare collectorn på CT 108.",
+        "data": {
+          "poll_minutes": "Hämta ny data var",
+          "price_per_kwh": "Pris per kWh",
+          "threshold": "Graddagströskel",
+          "normal_degree_days": "Normala graddagar per år",
+          "fast_days": "Snabbanalysens fönster",
+          "tau_hours": "Tidskonstant för gradtimmar",
+          "min_hours": "Minsta antal timmar för modellen",
+          "history_start": "Historikens startdatum",
+          "measure_dates": "Besiktningsdatum (kommaseparerade)",
+          "indoor_sensors": "Inomhustemperatursensorer (kommaseparerade)",
+          "indoor_start": "Startdatum för inomhustemperatur"
+        },
+        "data_description": {
+          "poll_minutes": "Standard 240 minuter.",
+          "price_per_kwh": "Används för att räkna kronor och besparing i kronor.",
+          "threshold": "Utetemperaturer under detta värde ger graddagar.",
+          "normal_degree_days": "Årsnorm för normalårskorrigering.",
+          "fast_days": "Antal hela dygn i den snabba jämförelsen mot i fjol.",
+          "tau_hours": "Hur länge temperaturen påverkar förbrukningen, i timmar.",
+          "min_hours": "Minsta antal timmar för att en modell ska gälla.",
+          "history_start": "Datumformat YYYY-MM-DD.",
+          "measure_dates": "Datum då mätaren avlästes, som YYYY-MM-DD.",
+          "indoor_sensors": "Sensor-id från HA, till exempel sensor.sovrum_temp_temperature.",
+          "indoor_start": "Datumformat YYYY-MM-DD."
         }
       }
     }

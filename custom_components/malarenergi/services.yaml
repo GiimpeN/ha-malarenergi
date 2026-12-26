@@ -1,7 +1,0 @@
-download_invoice:
-  fields:
-    invoice_id:
-      required: true
-      example: "123456789"
-      selector:
-        text:

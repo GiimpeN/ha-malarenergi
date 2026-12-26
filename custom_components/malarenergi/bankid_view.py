@@ -1,4 +1,4 @@
-"""BankID login page for the config flow's external step (and the panel's re-login dialog).
+"""BankID login page for the config flow.
 
 The page offers both ways to sign the same BankID order: a button that opens the BankID app on this
 device (phone, tablet or a computer with BankID installed) and the animated QR code (new frame every
@@ -99,7 +99,7 @@ async function tick(){
     :(!r.message||/QR/i.test(r.message))?T.hint:r.message;
   if(r.status==='complete'){ document.querySelector('.c').innerHTML='<p class=ok></p><p></p>';
     document.querySelector('.ok').textContent=T.ok; document.querySelector('.ok+p').textContent=T.close;
-    if(parent!==window) parent.postMessage({malarenergi:'bankid-complete'}, location.origin);  // shown inside the panel
+    if(parent!==window) parent.postMessage({malarenergi:'bankid-complete'}, location.origin);
     setTimeout(()=>window.close(),1500); return; }
   if(r.status==='gone'){ end(); $('s').textContent=T.gone; return; }
   if(r.status==='error'){ end(); $('s').textContent=r.message||T.fail; return; }
@@ -253,7 +253,10 @@ class LoginAttempt:
             if not self._cancelled:  # a cancelled attempt's flow is already gone
                 await asyncio.sleep(5)  # let the page show the final state
                 ATTEMPTS.pop(self.key, None)
-                await self.hass.config_entries.flow.async_configure(self.flow_id, {"done": True})
+                try:
+                    await self.hass.config_entries.flow.async_configure(self.flow_id, {"done": True})
+                except Exception as err:  # noqa: BLE001 - flödet kan ha slutförts manuellt redan
+                    _LOGGER.debug("BankID-flödet var redan avslutat: %s", err)
 
     def cancel(self) -> None:
         self._cancelled = True  # the flow is being removed: _run must not configure it afterwards

@@ -2,129 +2,67 @@
   "config": {
     "step": {
       "user": {
-        "title": "Mälarenergi",
-        "description": "Log in with BankID. A window opens where you either open the BankID app on this device or scan a QR code with BankID on another device."
+        "title": "Mälarenergi district heating",
+        "description": "Connect your district heating meter. You will sign in with BankID in the next step."
       },
       "reauth_confirm": {
-        "title": "Log in again",
-        "description": "The login has expired. Log in with BankID again, with the BankID app on this device or by scanning a QR code."
+        "title": "Your session has expired",
+        "description": "Data fetching is paused. Sign in again with BankID to continue fetching district heating data. Your sensors and history are kept."
       },
       "bankid": {
         "title": "BankID",
-        "description": "**BankID on this device (e.g. your phone):** {open_app}**Open BankID on this device**{end}. Sign in the BankID app, then come back here yourself; the login finishes on its own.\n\n**BankID on another device:** scan the QR code in the window that opened. No window? {open_page}Open the login page{end}.\n\nKeep this dialog open."
+        "description": "**BankID on this device:** {open_app}**Open BankID**{end}. Sign in the BankID app and return here. The login finishes automatically.\n\n**BankID on another device:** {open_page}**Open the login page**{end} and scan the QR code with BankID.\n\nIf the dialog stays open after signing, press Next."
+      },
+      "bankid_failed": {
+        "title": "BankID sign-in failed",
+        "description": "{error}\n\nTry again to start a new BankID sign-in."
+      },
+      "facility": {
+        "title": "Choose metering point",
+        "description": "The account has several district heating meters. Choose the one to connect to Home Assistant."
       }
     },
     "error": {
-      "bankid_failed": "BankID login failed: {error}",
-      "cannot_connect": "Could not fetch the account from Mälarenergi."
+      "bankid_failed": "BankID sign-in failed: {error}",
+      "bankid_pending": "BankID sign-in is not complete yet. Sign in with BankID and wait a few seconds before pressing Next again.",
+      "cannot_connect": "Could not fetch the account from Mälarenergi. Please try again."
     },
     "abort": {
-      "already_configured": "This customer account is already added.",
-      "reauth_successful": "Logged in again."
+      "already_configured": "This customer account is already configured.",
+      "reauth_successful": "The session was renewed. Data fetching continues automatically.",
+      "no_facility": "The account has no district heating meter that can be used."
     }
   },
-  "entity": {
-    "sensor": {
-      "connection": {
-        "name": "Connection"
-      },
-      "consumption_yesterday": {
-        "name": "Consumption yesterday"
-      },
-      "consumption_month": {
-        "name": "Consumption this month"
-      },
-      "production_yesterday": {
-        "name": "Production yesterday"
-      },
-      "production_month": {
-        "name": "Production this month"
-      },
-      "cost_month": {
-        "name": "Cost this month"
-      },
-      "compensation_month": {
-        "name": "Production compensation this month"
-      },
-      "peak_power_month": {
-        "name": "Power peak this month"
-      },
-      "latest_invoice": {
-        "name": "Latest invoice"
-      },
-      "unpaid_invoices": {
-        "name": "Unpaid invoices"
-      },
-      "overdue_invoices": {
-        "name": "Overdue invoices"
-      },
-      "fuse_size": {
-        "name": "Fuse size"
-      },
-      "han_port": {
-        "name": "HAN port",
-        "state": {
-          "open": "Open",
-          "closed": "Closed",
-          "pendingopen": "Opening",
-          "pendingclose": "Closing",
-          "unknown": "Unknown"
-        }
-      },
-      "unread_messages": {
-        "name": "Unread messages"
-      },
-      "invoice_consumption_total": {
-        "name": "Latest consumption invoice"
-      },
-      "invoice_production_total": {
-        "name": "Latest production payout"
-      },
-      "invoice_grid_fixed": {
-        "name": "Invoice: grid fixed fee (fuse)"
-      },
-      "invoice_grid_transfer": {
-        "name": "Invoice: grid transfer"
-      },
-      "invoice_energy_tax": {
-        "name": "Invoice: energy tax"
-      },
-      "invoice_power_fee": {
-        "name": "Invoice: power fee"
-      },
-      "invoice_spot_energy": {
-        "name": "Invoice: electricity (spot)"
-      },
-      "invoice_supply_markup": {
-        "name": "Invoice: supplier markup"
-      },
-      "invoice_supply_fixed": {
-        "name": "Invoice: supplier fixed fee"
-      },
-      "invoice_broadband": {
-        "name": "Invoice: broadband"
-      },
-      "invoice_other": {
-        "name": "Invoice: other"
-      },
-      "grid_transfer_price": {
-        "name": "Grid transfer price"
-      }
-    },
-    "switch": {
-      "han_port": {
-        "name": "HAN port"
-      }
-    }
-  },
-  "services": {
-    "download_invoice": {
-      "name": "Download invoice",
-      "description": "Fetches one invoice as PDF and returns a temporary link (valid 10 minutes).",
-      "fields": {
-        "invoice_id": {
-          "name": "Invoice id",
-          "description": "From the invoices attribute of the Latest invoice sensor."
+  "options": {
+    "step": {
+      "init": {
+        "title": "Mälarenergi district heating settings",
+        "description": "Adjust polling, the energy model and indoor temperature sensors. The defaults match the previous collector.",
+        "data": {
+          "poll_minutes": "Fetch new data every",
+          "price_per_kwh": "Price per kWh",
+          "threshold": "Degree day threshold",
+          "normal_degree_days": "Normal degree days per year",
+          "fast_days": "Fast comparison window",
+          "tau_hours": "Time constant for degree hours",
+          "min_hours": "Minimum hours for the model",
+          "history_start": "History start date",
+          "measure_dates": "Retrofit dates (comma-separated)",
+          "indoor_sensors": "Indoor temperature sensors (comma-separated)",
+          "indoor_start": "Indoor temperature start date"
+        },
+        "data_description": {
+          "poll_minutes": "Default is 240 minutes.",
+          "price_per_kwh": "Used for cost and savings in SEK.",
+          "threshold": "Outdoor temperatures below this value count as degree days.",
+          "normal_degree_days": "Annual normal for weather correction.",
+          "fast_days": "Number of complete days in the quick year-over-year comparison.",
+          "tau_hours": "How long outdoor temperature affects consumption, in hours.",
+          "min_hours": "Minimum number of hours before a model is used.",
+          "history_start": "Date format YYYY-MM-DD.",
+          "measure_dates": "Dates when a retrofit was done, as YYYY-MM-DD.",
+          "indoor_sensors": "Home Assistant sensor IDs, for example sensor.living_room_temperature.",
+          "indoor_start": "Date format YYYY-MM-DD."
         }
       }
     }
