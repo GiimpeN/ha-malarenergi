@@ -1,6 +1,8 @@
 {
   "domain": "malarenergi",
   "name": "Mälarenergi fjärrvärme",
+  "after_dependencies": ["recorder"],
+  "categories": ["energy.meters_monitoring"],
   "codeowners": ["@GiimpeN"],
   "config_flow": true,
   "dependencies": ["http"],
