@@ -62,8 +62,8 @@ Kopiera katalogen `custom_components/malarenergi` till Home Assistants
 2. Välj **Lägg till**. Nästa steg visar länkar till BankID:
    - **Öppna BankID** startar BankID-appen på enheten där Home Assistant visas.
    - **Öppna inloggningssidan** visar en QR-kod som kan skannas med BankID på en annan enhet.
-3. Signera i BankID. Flödet fortsätter automatiskt när Mälarenergi har svarat. Om dialogen står
-   kvar kan du trycka på **Nästa**.
+3. Signera i BankID. Flödet fortsätter automatiskt när Mälarenergi har svarat och du behöver inte
+   trycka på **Nästa**.
 4. Har kontot flera fjärrvärmemätare får du välja mätställe. Annars läggs mätaren till direkt.
 
 Inloggningsförsöket gäller i åtta minuter. En BankID-order som ingen har signerat förnyas medan

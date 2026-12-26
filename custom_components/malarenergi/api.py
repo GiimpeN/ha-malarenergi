@@ -267,9 +267,11 @@ class MalarenergiClient:
             token = self.tokens.access_token
             headers = {"Authorization": f"Bearer {token}", "User-Agent": UA}
             async with self._s.request(method, f"{BFF}{path}", headers=headers, **kw) as r:
-                if r.status == 401 and attempt == 0:
-                    await self._refresh(token)
-                    continue
+                if r.status == 401:
+                    if attempt == 0:
+                        await self._refresh(token)
+                        continue
+                    raise AuthError("access token rejected after refresh")
                 if r.status >= 400:
                     raise HttpStatusError(f"{method} {path.split('?')[0]} -> {r.status}", r.status)
                 if raw:

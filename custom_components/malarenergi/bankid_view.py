@@ -254,7 +254,9 @@ class LoginAttempt:
                 await asyncio.sleep(5)  # let the page show the final state
                 ATTEMPTS.pop(self.key, None)
                 try:
-                    await self.hass.config_entries.flow.async_configure(self.flow_id, {"done": True})
+                    # Tom input är giltig mot formulärstegets tomma schema. Ett eget fält
+                    # som "done" avvisas av HA:s schemavalidering innan flödet når finish.
+                    await self.hass.config_entries.flow.async_configure(self.flow_id, {})
                 except Exception as err:  # noqa: BLE001 - flödet kan ha slutförts manuellt redan
                     _LOGGER.debug("BankID-flödet var redan avslutat: %s", err)
 

@@ -192,9 +192,22 @@ def analyze_energy(
     kwh30 = sum(p.kwh for p in last30)
     t30 = [p.temp for p in last30 if p.temp is not None]
     temp30 = sum(t30) / len(t30) if t30 else None
-    setv("dd30", _round(dd30, 1) if last30 else None, dygn=len(last30), senaste_hela_dag=str(latest or ""))
-    setv("kwh30", _round(kwh30, 1) if last30 else None, dygn=len(last30), senaste_hela_dag=str(latest or ""))
-    setv("temp30", _round(temp30, 1), dygn=len(t30), senaste_hela_dag=str(latest or ""))
+    fast_period = f"senaste {fast_days} hela dygnen"
+    setv(
+        "dd30",
+        _round(dd30, 1) if last30 else None,
+        dygn=len(last30),
+        senaste_hela_dag=str(latest or ""),
+        period=fast_period,
+    )
+    setv(
+        "kwh30",
+        _round(kwh30, 1) if last30 else None,
+        dygn=len(last30),
+        senaste_hela_dag=str(latest or ""),
+        period=fast_period,
+    )
+    setv("temp30", _round(temp30, 1), dygn=len(t30), senaste_hela_dag=str(latest or ""), period=fast_period)
 
     cold30 = [p for p in last30 if (p.dd or 0) > 0]
     m30 = _regression(cold30) if len(cold30) >= 15 else None
@@ -207,12 +220,13 @@ def analyze_energy(
         underlag=len(cold30),
         r2_procent=_round((m30.get("r2") or 0) * 100, 1) if m30 else None,
         status="ok" if k30 else "för få kalla dygn eller låg förklaringsgrad",
+        period=fast_period,
     )
 
     # Innevarande månad och jämförelse med samma dagar i fjol.
-    month_days = [p for p in points if p.day.year == today.year and p.day.month == today.month]
+    month_days = [p for p in hela if p.day.year == today.year and p.day.month == today.month]
     month_kwh = sum(p.kwh for p in month_days)
-    month_cost = sum(p.cost or 0.0 for p in month_days)
+    month_cost = sum(p.cost for p in month_days) if month_days and all(p.cost is not None for p in month_days) else None
     month_dd = sum(p.dd or 0.0 for p in month_days if p.dd is not None)
     month_prev = [by_day[d] for p in month_days if (d := calendar_last_year(p.day)) in by_day]
     prev_month_kwh = sum(p.kwh for p in month_prev)
@@ -227,11 +241,15 @@ def analyze_energy(
     )
     setv(
         "manad_kr",
-        _round(month_cost, 0) if month_days else None,
+        _round(month_cost, 0) if month_cost is not None else None,
         period=today.strftime("%Y-%m"),
         dygn_med_data=len(month_days),
     )
-    setv("kr_per_dd", _round(month_cost / month_dd, 2) if month_dd > 1 else None, period=today.strftime("%Y-%m"))
+    setv(
+        "kr_per_dd",
+        _round(month_cost / month_dd, 2) if month_cost is not None and month_dd > 1 else None,
+        period=today.strftime("%Y-%m"),
+    )
     setv(
         "norm_kwh",
         _round(summary.get("norm_kwh"), 1) if summary and summary.get("norm_kwh") is not None else None,
@@ -373,14 +391,15 @@ def analyze_energy(
 
     # Innetemperatur: löpande 30-dygnsjämförelse justerad för skillnad i innetemperatur.
     indoor = indoor or {}
-    now_window = [p for p in hela if p.day in _window(days, latest, fast_days)]
-    r30 = window_compare(fast_days)
+    now_window = [p for p in hela if p.day in _window(days, latest, 30)]
+    r30 = window_compare(30)
     indoor_correction = None
     indoor_cover = 0.0
     if now_window:
         indoor_cover = sum(1 for p in now_window if p.day in indoor) / len(now_window)
     if model and r30:
-        indoor_correction = (model.get("k") or 0.0) * sum(indoor.get(p.day, 22.0) - 22.0 for p in now_window)
+        # Dagar utan mätning lämnas ojusterade i stället för att låtsas ha 22 grader.
+        indoor_correction = (model.get("k") or 0.0) * sum(indoor[p.day] - 22.0 for p in now_window if p.day in indoor)
     if r30 and indoor_correction is not None and indoor_cover >= 0.5:
         adjusted = r30["delta"] - indoor_correction
         setv(
@@ -546,9 +565,9 @@ def analyze_energy(
             between = [p for p in cold_hours if previous_measure <= p[0].astimezone(tz).date() < latest_measure]
             if len(between) >= min_hours * 2:
                 before_h = between
-                comparison = "perioden före förra åtgärden"
+                comparison = "perioden mellan de två senaste åtgärderna"
         if not before_h and after_h:
-            same_period_days = {p[0].astimezone(tz).date() - timedelta(days=365) for p in after_h}
+            same_period_days = {calendar_last_year(p[0].astimezone(tz).date()) for p in after_h}
             same_period = [p for p in cold_hours if p[0].astimezone(tz).date() in same_period_days]
             if same_period:
                 before_h = same_period

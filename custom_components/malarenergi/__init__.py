@@ -51,14 +51,19 @@ async def async_unload_entry(hass: HomeAssistant, entry: MalarenergiConfigEntry)
 
 
 async def _options_updated(hass: HomeAssistant, entry: MalarenergiConfigEntry) -> None:
+    coordinator = entry.runtime_data
+    if coordinator is not None and coordinator.entry_options == dict(entry.options):
+        # Tokenrotation sparar ny data i entry.data och triggar samma listener. Det ska inte
+        # ladda om integrationen och avbryta en pågående BankID-inloggning.
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_start_reauth(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     """Starta eller öppna HA:s reauth-flöde och ta det till BankID-steget.
 
-    Anropas av knappen. HA visar själv flödet som en reparations-/åtgärdskort i appen och i
-    inställningarna; BankID-sidan kommer att öppnas från det inbyggda externa steget.
+    Anropas av knappen. HA visar flödet i appen och i inställningarna, med länkar till
+    BankID-sidan och till BankID-appen.
     """
     context = {"source": SOURCE_REAUTH, "entry_id": entry.entry_id}
     flows = hass.config_entries.flow.async_progress_by_handler(
@@ -69,6 +74,6 @@ async def async_start_reauth(hass: HomeAssistant, entry: ConfigEntry) -> dict[st
     else:
         result = flows[0]
     flow_id = result.get("flow_id")
-    if flow_id and result.get("step_id") in ("reauth", "reauth_confirm"):
+    if flow_id and result.get("step_id") in ("reauth", "reauth_confirm", "bankid_failed"):
         result = await hass.config_entries.flow.async_configure(flow_id, {})
     return dict(result)

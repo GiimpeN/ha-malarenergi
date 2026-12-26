@@ -1,4 +1,4 @@
-"""BankID-inloggning via HA:s externa steg och val av fjärrvärmemätare."""
+"""BankID-inloggning i ett formulärsteg och val av fjärrvärmemätare."""
 
 from __future__ import annotations
 
@@ -112,6 +112,12 @@ class MalarenergiConfigFlow(ConfigFlow, domain=DOMAIN):
         self._customer_id = str(client.customer_id)
         if self.source == "reauth":
             entry = self._get_reauth_entry()
+            expected = str(entry.unique_id or entry.data.get(CONF_CUSTOMER_ID) or "")
+            if expected and self._customer_id != expected:
+                return self._bankid_failed_form(
+                    "Inloggningen gäller ett annat Mälarenergikonto än det integrationen är kopplad till. "
+                    "Försök igen med rätt konto."
+                )
             return self.async_update_reload_and_abort(
                 entry,
                 data={**entry.data, CONF_TOKENS: self._tokens, CONF_CUSTOMER_ID: self._customer_id},

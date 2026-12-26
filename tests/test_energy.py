@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from custom_components.malarenergi.energy import analyze_energy, linreg
+from custom_components.malarenergi.energy import analyze_energy, calendar_last_year, linreg
 
 
 def test_linreg_exact_line():
@@ -61,6 +61,10 @@ def test_energy_uses_complete_days_and_fills_comparisons():
     assert values["r2"] == pytest.approx(100.0)
     for key in ("forandring30", "forandring7", "forandring14", "forandring_dag", "forandring_ar"):
         assert values[key] is not None, key
+    # Månaden räknar bara hela dygn, inte den partiella 10-timmarsdagen.
+    month_days = [date(2026, 12, d) for d in range(1, 24)]
+    assert values["manad_kwh"] == pytest.approx(sum(daily[d]["kwh"] for d in month_days), abs=0.1)
+    assert values["manad_kr"] == pytest.approx(sum(daily[d]["cost"] for d in month_days), abs=1.0)
     assert values["forandring_just"] is not None
     assert values["ua"] == pytest.approx(125.0, abs=0.2)
     assert values["forandring30"] == pytest.approx(0.0, abs=0.2)
@@ -84,3 +88,42 @@ def test_total_never_decreases_below_persisted_floor():
     )
     assert result["values"]["total"] == 42125.0
     assert result["attrs"]["total"]["raknad_kwh"] == 220.0
+
+
+def test_month_cost_is_unknown_when_any_complete_day_lacks_cost():
+    daily, daily_temp, indoor = _synthetic_days()
+    daily[date(2026, 12, 23)]["cost"] = None
+    result = analyze_energy(
+        today=date(2026, 12, 26),
+        fetched_at=datetime(2026, 12, 26, 12, tzinfo=timezone.utc),
+        daily=daily,
+        daily_temp=daily_temp,
+        hourly={},
+        hourly_temp={},
+        indoor=indoor,
+    )
+    assert result["values"]["manad_kwh"] is not None
+    assert result["values"]["manad_kr"] is None
+    assert result["values"]["kr_per_dd"] is None
+
+
+def test_fast_window_does_not_rename_thirty_day_indoor_comparison():
+    daily, daily_temp, indoor = _synthetic_days()
+    result = analyze_energy(
+        today=date(2026, 12, 26),
+        fetched_at=datetime(2026, 12, 26, 12, tzinfo=timezone.utc),
+        daily=daily,
+        daily_temp=daily_temp,
+        hourly={},
+        hourly_temp={},
+        indoor=indoor,
+        fast_days=7,
+    )
+    assert result["attrs"]["dd30"]["period"] == "senaste 7 hela dygnen"
+    assert result["attrs"]["dd30"]["dygn"] == 7
+    assert result["attrs"]["forandring_just"]["period"] == "senaste 30 hela dygnen"
+
+
+def test_calendar_last_year_handles_leap_day():
+    assert calendar_last_year(date(2024, 2, 29)) == date(2023, 2, 28)
+    assert calendar_last_year(date(2026, 12, 23)) == date(2025, 12, 23)

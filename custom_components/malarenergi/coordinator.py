@@ -257,6 +257,7 @@ class MalarenergiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.tz = ZoneInfo(hass.config.time_zone)
         self.auth_paused = False
         self.auth_error: str | None = None
+        self.entry_options = dict(entry.options)
         self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.energy_state")
         self._previous_total = 0.0
         self._state_loaded = False
