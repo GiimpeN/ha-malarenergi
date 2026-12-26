@@ -182,6 +182,7 @@ class MalarenergiConfigFlow(ConfigFlow, domain=DOMAIN):
         return self._facility_form()
 
     def _bankid_failed_form(self, message: str) -> ConfigFlowResult:
+        notify_login_failure(self.hass, self.flow_id, message)
         return self.async_show_form(
             step_id="bankid_failed",
             data_schema=vol.Schema({}),

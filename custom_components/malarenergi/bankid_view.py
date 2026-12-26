@@ -286,21 +286,28 @@ class LoginAttempt:
                 await self._login.close()
             if not self._cancelled:  # a cancelled attempt's flow is already gone
                 await asyncio.sleep(5)  # let the page show the final state
-                ATTEMPTS.pop(self.key, None)
-                FLOW_ATTEMPTS.pop(self.flow_id, None)
+                if ATTEMPTS.get(self.key) is self:
+                    ATTEMPTS.pop(self.key, None)
                 try:
                     # Tom input är giltig mot formulärstegets tomma schema. Ett eget fält
                     # som "done" avvisas av HA:s schemavalidering innan flödet når finish.
                     await self.hass.config_entries.flow.async_configure(self.flow_id, {})
                 except Exception as err:  # noqa: BLE001 - flödet kan ha slutförts manuellt redan
                     _LOGGER.debug("BankID-flödet var redan avslutat: %s", err)
+                finally:
+                    # Mappningen ska leva kvar tills finish är klar, så att knappen inte startar ett nytt
+                    # BankID-försök medan det gamla fortfarande verifierar kontot.
+                    if FLOW_ATTEMPTS.get(self.flow_id) is self:
+                        FLOW_ATTEMPTS.pop(self.flow_id, None)
 
     def cancel(self) -> None:
         self._cancelled = True  # the flow is being removed: _run must not configure it afterwards
         if self._task and not self._task.done():
             self._task.cancel()
-        ATTEMPTS.pop(self.key, None)
-        FLOW_ATTEMPTS.pop(self.flow_id, None)
+        if ATTEMPTS.get(self.key) is self:
+            ATTEMPTS.pop(self.key, None)
+        if FLOW_ATTEMPTS.get(self.flow_id) is self:
+            FLOW_ATTEMPTS.pop(self.flow_id, None)
 
 
 class BankIDPageView(HomeAssistantView):
